@@ -20,7 +20,7 @@ from .text_utils import (
 )
 
 
-EXTRACTOR_SCHEMA_VERSION = 3
+EXTRACTOR_SCHEMA_VERSION = 4
 
 
 def make_document_id(path: Path) -> str:
@@ -101,7 +101,25 @@ def _chunk_page(
             sequence += 1
         segment_lines = []
 
-    for line in lines:
+    in_balance_table = False
+    # Keep the balance table with its years and both sides of the balance sheet.
+    # The table is one evidence unit even when it slightly exceeds chunk_size.
+    for index, line in enumerate(lines):
+        if re.match(r"^20\d{2} ?年 20\d{2} ?年", line) and any(
+            "平均余额 利息收支 平均利率" in t for t in lines[index+1:index+4]
+        ):
+            if segment_lines:
+                flush_segment()
+            segment_section = "生息资产与付息负债平均余额、利率及净息差"
+            in_balance_table = True
+        if in_balance_table:
+            segment_lines.append(line)
+            if line.startswith("净息差"):
+                segment_lines = ["\n".join(segment_lines)]
+                flush_segment()
+                segment_section = formatted_section()
+                in_balance_table = False
+            continue
         heading = detect_section(line)
         if heading:
             level = section_level(line)

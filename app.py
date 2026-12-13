@@ -7,10 +7,10 @@ from typing import Any
 
 import streamlit as st
 
+from annual_report_rag.dashboard import dashboard, STYLE
 from annual_report_rag.llm import LLMConfig
 from annual_report_rag.retriever import DEFAULT_TOP_K, load_manifest
 from annual_report_rag.service import AnnualReportQA, QAResult
-from annual_report_rag.text_utils import compact_excerpt
 
 
 PROJECT_DIR = Path(__file__).resolve().parent
@@ -19,10 +19,10 @@ MANIFEST_PATH = DATA_DIR / "manifest.json"
 
 
 st.set_page_config(
-    page_title="货币银行学 · 银行经营与货币政策传导问答",
-    page_icon="🏦",
+    page_title="息差与规模 · 银行年报对读",
+    page_icon="📖",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="auto",
 )
 
 
@@ -87,7 +87,7 @@ def render_evidence(result: QAResult) -> None:
         label = f"[E{index}] PDF 第 {chunk.page} 页｜{chunk.section}"
         with st.expander(label, expanded=index == 1):
             st.caption(f"BM25 相关性分数：{evidence.score:.3f}")
-            st.text(compact_excerpt(chunk.text, limit=1200))
+            st.text(chunk.text)
 
 
 def render_result(result: QAResult) -> None:
@@ -111,12 +111,14 @@ def clear_result_when_context_changes(document_id: str, top_k: int) -> None:
 
 
 def main() -> None:
-    st.title("🏦 货币银行学 · 经营与货币政策问答")
-    st.write(
-        "选择一份银行年报或宏观政策报告并输入问题。系统先检索相关段落，再让模型仅依据"
-        "原文作答，同时展示参考片段和来源页码；涉及货币政策传导等宏观因果时，仅依据检索到的原文作答。"
-    )
+    st.markdown(STYLE, unsafe_allow_html=True)
+    st.markdown('<div class="mast">货币银行学　 /　 银行年报对读<span>2024 — 2025　 ·　 人民币</span></div>', unsafe_allow_html=True)
+    page = st.segmented_control("工具", ["息差与规模", "截图核对", "报告问答"], default="息差与规模", label_visibility="collapsed")
+    if page != "报告问答":
+        dashboard(PROJECT_DIR, page)
+        return
 
+    st.title("在一份报告里查原文")
     if not MANIFEST_PATH.exists():
         st.error("尚未建立年报索引。请先在项目根目录运行下面的命令：")
         st.code("python -m annual_report_rag build --pdf-dir . --data-dir data")
@@ -148,58 +150,38 @@ def main() -> None:
         st.stop()
     document_ids = list(document_by_id)
 
-    with st.sidebar:
-        st.header("问答设置")
-        selected_id = st.selectbox(
-            "选择文档",
-            options=document_ids,
-            format_func=lambda item: document_by_id[item]["source_name"],
-        )
-        top_k = st.slider(
-            "参考片段数量",
-            min_value=1,
-            max_value=10,
-            value=DEFAULT_TOP_K,
-            help="数量越大，模型可参考的原文越多，但回答耗时和上下文长度也会增加。",
-        )
-
-        st.divider()
-        st.subheader("模型状态")
-        llm_config = LLMConfig.from_environment()
-        if llm_config is None:
-            st.warning("仅检索模式：未配置大模型，但仍可查看参考原文和页码。")
-            st.caption("已建立索引后，本地检索不需要联网；生成综合回答需要在线或本地模型。")
-        else:
-            st.success("大模型已配置")
-            st.caption(f"模型：{llm_config.model}")
-            key_status = "已设置" if llm_config.api_key else "未设置（本地服务可为空）"
-            st.caption(f"API Key：{key_status}")
-            st.caption("外部模型 API 需要联网；接口指向本机模型时可完全离线运行。")
-
-        if st.button("清除当前结果", use_container_width=True):
-            st.session_state.pop("qa_result", None)
-            st.session_state.pop("result_document_id", None)
-            st.session_state.pop("result_top_k", None)
-
+    left, right = st.columns([2, 1])
+    selected_id = left.selectbox(
+        "选择文档", document_ids,
+        format_func=lambda item: document_by_id[item]["source_name"],
+    )
+    top_k = right.slider("参考片段数量", 1, 10, DEFAULT_TOP_K)
+    llm_config = LLMConfig.from_environment()
+    if llm_config and not st.checkbox("同时让模型回答（会将问题与片段发送至配置的服务）"):
+        llm_config = None
+    mode = (bool(llm_config), signature)
+    if mode != st.session_state.get("last_mode"):
+        st.session_state.pop("qa_result", None)
+        st.session_state["last_mode"] = mode
+    if not llm_config:
+        st.caption("本地检索，只显示原文和页码。")
     clear_result_when_context_changes(selected_id, top_k)
     selected_document = document_by_id[selected_id]
 
-    st.subheader(selected_document["source_name"])
-    render_document_metrics(selected_document)
-    st.caption(
-        "建议问题尽量包含具体指标、年份或主题，例如：“银行的净息差、资本充足率和不良贷款率分别是多少？”"
-        "或“LPR 调整对贷款利率有何影响？”"
-    )
+    with st.expander("查看文档页数与文本覆盖情况"):
+        render_document_metrics(selected_document)
 
     with st.form("annual_report_question_form"):
         question = st.text_area(
             "请输入你的问题",
-            placeholder="例如：报告期内银行如何响应利率下行和 LPR 调整，对净息差有何影响？",
+            placeholder=("贷款收益率和存款付息率分别下降多少？"
+                         if "年度报告" in selected_document["source_name"]
+                         else "7 天期逆回购操作利率在哪几个月调过？"),
             height=110,
             max_chars=500,
         )
         submitted = st.form_submit_button(
-            "开始问答",
+            "检索并生成回答" if llm_config else "查找原文",
             type="primary",
             use_container_width=True,
         )
@@ -207,14 +189,14 @@ def main() -> None:
     if submitted:
         cleaned_question = question.strip()
         if not cleaned_question:
-            st.warning("问题不能为空，请输入一个与当前银行年报有关的问题。")
+            st.warning("问题不能为空，请针对所选报告提问。")
         else:
             st.session_state.pop("qa_result", None)
             st.session_state.pop("result_document_id", None)
             st.session_state.pop("result_top_k", None)
             try:
                 service = cached_service(str(DATA_DIR), selected_id, signature)
-                with st.spinner("正在检索年报并生成回答……"):
+                with st.spinner("正在查找相关段落…"):
                     result = service.ask(
                         cleaned_question,
                         top_k=top_k,
@@ -237,6 +219,9 @@ def main() -> None:
     stored_document_id = st.session_state.get("result_document_id")
     if stored_result is not None and stored_document_id == selected_id:
         render_result(stored_result)
+        if st.button("清除当前结果"):
+            st.session_state.pop("qa_result", None)
+            st.rerun()
 
 
 if __name__ == "__main__":

@@ -1,43 +1,35 @@
-# 货币银行学报告问答
+# 息差与规模｜银行年报对读
 
-面向货币银行学课程的银行年报与货币政策报告问答工具。使用 pdfplumber 提取 PDF 文字（无文字层的扫描件用 RapidOCR 自动补全）、本地 BM25 检索证据，通过可配置的大模型生成带引用的回答，并提供 Streamlit 网页与命令行。
+2025 年，宁波银行净息差降了 12 个基点，利息净收入反而增加 51.68 亿元。中国银行净息差降了 14 个基点，利息净收入减少 82.29 亿元。两家银行的生息资产都在增长，差别在哪儿？
 
-## 项目材料
+[用户手册（PDF）](docs/用户手册.pdf) · [下载试运行视频（MP4，约 84 秒）](https://github.com/zyx20060831/money-banking-rag/raw/refs/heads/main/docs/demo.mp4) · [技术说明](技术说明文档.md) · [资料来源](资料来源.md)
 
-- 4 份报告：宁波银行与中国银行 2025 年年报、2024 年及 2025 年第四季度中国货币政策执行报告。
-- 70 道预设问题：40 道银行经营题、30 道宏观金融题。
-- 支持手动提问与题库批量运行；目前没有自动出题功能。
+## 运行
 
-## 快速启动
-
-需要 Python 3.10 或更高版本。在项目根目录运行：
+推荐 Python 3.11–3.13。将项目下载并解压，在项目目录打开终端。第一次使用先安装依赖，以后只需执行第二行。
 
 ```powershell
 python -m pip install -r requirements.txt
-python -m annual_report_rag build --pdf-dir . --data-dir data
 python -m streamlit run app.py
 ```
 
-索引在本地生成，`data/`、运行输出 `output/` 与临时文件 `tmp/` 不纳入版本控制。
+打开“息差与规模”，选择“对调两行增速”。只交换日均生息资产增速，保留各自的净息差，两家银行的利息净收入都会超过上年。切到“截图核对”，还可以试试直接用年报印出的两位小数计算，会不会把增收算成减收。
 
-未配置模型时，项目仅展示检索原文和物理页码。需要生成回答时，复制 `.env.example` 为 `.env` 并填入模型服务信息，程序启动时会自动读取项目根目录的 `.env`：
+测算和读图在本机完成，随附年报请保留原文件名。
 
-```
-RAG_BASE_URL=https://你的服务地址/v1
-RAG_MODEL=你的模型名
-RAG_API_KEY=你的密钥
-```
+## 查报告原文
 
-也可以不改 `.env`，直接在启动程序前设置环境变量（环境变量优先级更高）。请使用兼容 Chat Completions 的模型服务，本地模型可按服务要求省略密钥。`.env` 已被 `.gitignore` 忽略，不要将真实密钥提交到仓库。
-
-## 命令行示例
+把要查的 PDF 放在项目目录，在另一个终端执行以下命令，刷新网页后进入“报告问答”选择文档。
 
 ```powershell
-python -m annual_report_rag documents
-python -m annual_report_rag search --document "中国银行_2025" --query "银行的净息差是多少？"
-python -m annual_report_rag batch --document "宁波银行" --questions annual_report_questions.txt --output output/宁波银行_40题.md
+python -m annual_report_rag build --pdf-dir . --data-dir data
 ```
 
-每次问答只检索所选报告。对于未披露指标或证据不足的问题，应说明无法确定。无内嵌文字层的扫描版 PDF 会自动用 RapidOCR 补全（需安装 rapidocr-onnxruntime）；复杂表格中的数字建议对照原文复核。
+网页默认只查原文。需要生成回答时，将 `.env.example` 复制为 `.env`，填写模型服务信息，再在网页勾选模型回答。不要分享含密钥的配置文件。
 
-详细说明见 [技术说明文档](技术说明文档.md)，新增报告的官方链接见 [资料来源](资料来源.md)，独立测试结果与已知问题见 [运行评估](运行评估.md)。
+也可以在命令行搜索或批量运行[银行题库](annual_report_questions.txt)和[宏观题库](macro_questions.txt)。`search` 只检索本地文件，`ask` 和 `batch` 在配置模型后会把问题和报告片段发给该服务。
+
+```powershell
+python -m annual_report_rag search --document "宁波银行" --query "贷款收益率和存款付息率分别下降多少？"
+python -m annual_report_rag batch --document "2025年第四季度" --questions macro_questions.txt --output output/宏观问答.md
+```

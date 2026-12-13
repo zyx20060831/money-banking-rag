@@ -13,7 +13,6 @@ from .retriever import (
     load_manifest,
     resolve_document,
 )
-from .text_utils import compact_excerpt
 
 
 @dataclass(slots=True)
@@ -42,10 +41,7 @@ class AnnualReportQA:
     ) -> QAResult:
         evidence = self.search(question, top_k=top_k)
         if llm_config is None:
-            answer = (
-                "未配置大模型，本次仅完成检索。请设置 RAG_MODEL（以及服务所需的 "
-                "RAG_API_KEY、RAG_BASE_URL）后重新运行，以生成综合回答。"
-            )
+            answer = "本次只检索原文，未调用模型。请对照下方段落核实指标和年份。"
         else:
             answer = answer_with_llm(question, evidence, llm_config)
         return QAResult(
@@ -91,7 +87,7 @@ def format_result_markdown(result: QAResult, *, heading_level: int = 2) -> str:
                     f"- **[E{index}] PDF 第 {chunk.page} 页｜{chunk.section}** "
                     f"（BM25={item.score:.3f}）",
                     "",
-                    f"  > {compact_excerpt(chunk.text).replace(chr(10), ' ')}",
+                    f"  > {chunk.text.replace(chr(10), chr(10) + '  > ')}",
                     "",
                 ]
             )
